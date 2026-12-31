@@ -91,7 +91,7 @@ To switch the mod off for one mission, run this in a script at mission start: `B
 
 ### Saved craters go by mission file name
 
-Each mission has its own save file, named after its `.miz` file and kept next to `settings.lua`. `Red Flag 1.miz` saves to `saved_Red_Flag_1.lua`.
+Each mission has its own save file, named after its `.miz` file and kept next to `settings.lua`. `Red Flag 1.miz` saves to `craters_Red_Flag_1.lua`.
 
 - **Same file name:** the craters come back, also after you edit the mission.
 - **New file name:** the mission starts clean. To keep the craters, rename the save file to match while the mission isn't running.

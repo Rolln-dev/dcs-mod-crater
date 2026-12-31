@@ -369,8 +369,8 @@ lfs.writedir = real_writedir
 -- The settings file, the save file and the chat command.
 
 local settings_path = wd .. "Scripts/BombCraters/settings.lua"
-local save_path = wd .. "Scripts/BombCraters/saved_Test_Mission.lua"
-local other_save_path = wd .. "Scripts/BombCraters/saved_Other_Mission.lua"
+local save_path = wd .. "Scripts/BombCraters/craters_Test_Mission.lua"
+local other_save_path = wd .. "Scripts/BombCraters/craters_Other_Mission.lua"
 
 local settings_text = read_file(settings_path) or ""
 write_file(settings_path, '---Bomb Craters settings.\nreturn { save = true, save_solo = false, admins = { "ADMIN-UCID" } }\n')

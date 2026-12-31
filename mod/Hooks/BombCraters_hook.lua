@@ -189,7 +189,7 @@ end
 ---@return string path Save file path.
 local function save_path()
     local name = (DCS.getMissionName() or "mission"):gsub("[^%w%-_]", "_")
-    local path = data_folder() .. "saved_" .. name .. ".lua"
+    local path = data_folder() .. "craters_" .. name .. ".lua"
     local old_folder = lfs.writedir() .. "BombCraters"
     move_old(old_folder .. "/" .. name .. ".lua", path)
     lfs.rmdir(old_folder) -- goes only once it is empty
