@@ -178,6 +178,9 @@ net = {
         return ""
     end,
     get_player_info = function(player_id, attribute)
+        if attribute == "name" then
+            return "Player " .. player_id
+        end
         return ucids[player_id] or "UNKNOWN-UCID"
     end,
     send_chat_to = function(text, player_id)
@@ -561,7 +564,7 @@ reply_count, max_count = #chat_replies, #mission_env.setmaxes
 answer = hook_callbacks.onPlayerTrySendChat(3, "-craters max 999", true)
 check("the refusal tells the player ID in chat and in the log",
     chat_replies[#chat_replies].text:find("STRANGER-UCID", 1, true) ~= nil
-        and log_lines[#log_lines].text:find("STRANGER-UCID", 1, true) ~= nil)
+        and log_lines[#log_lines].text:find('"STRANGER-UCID", -- Player 3', 1, true) ~= nil)
 check("a stranger is refused the limit change and the file stays",
     answer == "" and read_file(settings_path) == settings_before
         and #mission_env.setmaxes == max_count

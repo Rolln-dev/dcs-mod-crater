@@ -105,9 +105,9 @@ local function load_settings()
             "    max_craters = 500,  -- the oldest craters go when there are more; 0 = no limit",
             "",
             "    -- Player IDs that may write \"-craters reset\" and \"-craters max 300\" in chat; the host always may.",
-            "    -- A player who writes \"-craters max\" is told their ID, it is also in the server's dcs.log.",
+            "    -- A player who writes \"-craters max\" is told their ID; the server's dcs.log has the line to add here.",
             "    admins = {",
-            "        -- \"0123456789abcdef0123456789abcdef\",",
+            "        -- \"0123456789abcdef0123456789abcdef\", -- player name",
             "    },",
             "}",
             "",
@@ -302,7 +302,8 @@ local function on_player_try_send_chat(player_id, message, to_all)
             -- DCS shows a player's id nowhere, so say it here; the log is where the server owner can copy it from
             local ucid = tostring(net.get_player_info(player_id, "ucid"))
             local name = tostring(net.get_player_info(player_id, "name"))
-            log.write("BombCraters", log.INFO, "command refused, " .. name .. " is not an admin, player ID: " .. ucid)
+            log.write("BombCraters", log.INFO, "command refused, player \"" .. name .. "\" is not an admin. Line for admins in settings.lua: \""
+                .. ucid .. "\", -- " .. name)
             net.send_chat_to("BombCraters: only admins may do that. Your player ID: " .. ucid, player_id)
             return
         end

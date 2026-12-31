@@ -58,7 +58,7 @@ Saved Games\DCS\
 
 ## Settings
 
-Only the server, the host or single player uses these. The first DCS start creates `Scripts\BombCraters\settings.lua` in the same Saved Games folder. Restart the mission after editing it.
+Only the server, the host or single player uses these. The first DCS start creates the file: `Saved Games\DCS\Scripts\BombCraters\settings.lua` (a dedicated server: `Saved Games\<server folder>\Scripts\BombCraters\settings.lua`). Restart the mission after editing it.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -86,14 +86,24 @@ Cleared trees come back at the next mission start: all of them after a reset, an
 **Who may use them:** the host, and every player listed in `admins`. To add a player:
 
 1. The player joins the server and types `-craters max` in chat. The server refuses and answers with their player ID (UCID).
-2. Copy the ID from `Logs\dcs.log` in the server's Saved Games folder. Search for `command refused`.
-3. Put it in `settings.lua` on the server, in quotes, with a comma between several:
+2. On the server, open `Saved Games\<server folder>\Logs\dcs.log` and search for `command refused`. It shows the player's name and the line to copy:
+
+   ```
+   command refused, player "Viper" is not an admin. Line for admins in settings.lua: "0123456789abcdef0123456789abcdef", -- Viper
+   ```
+
+3. Open `Saved Games\<server folder>\Scripts\BombCraters\settings.lua` on the server and add that line to `admins`, one player per line. The name after `--` is only a note for you:
 
    ```lua
-   admins = { "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210" },
+   admins = {
+       "0123456789abcdef0123456789abcdef", -- Viper
+       "fedcba9876543210fedcba9876543210", -- Goose
+   },
    ```
 
 4. Restart the mission.
+
+`<server folder>` is the server's own folder in `Saved Games`. If you host from your normal game, it is `DCS`.
 
 ## Known limits
 
