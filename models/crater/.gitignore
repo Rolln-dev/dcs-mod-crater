@@ -1,0 +1,7 @@
+references/*.jpg
+references/*.png
+build/
+reviews/
+*.blend
+*.blend1
+__pycache__/

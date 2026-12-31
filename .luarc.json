@@ -1,0 +1,12 @@
+{
+  "runtime.version": "Lua 5.1",
+  "workspace.checkThirdParty": false,
+  "workspace.ignoreDir": [".scratch/**/_work", "models/crater/build", "prototype/**/_work", "build"],
+  "diagnostics.globals": [
+    "DCS", "log", "lfs", "net", "package",
+    "declare_plugin", "mount_vfs_model_path", "mount_vfs_texture_path", "current_mod_path", "plugin_done",
+    "add_surface_unit", "wsType_Static", "wsType_Standing", "GT",
+    "env", "timer", "trigger", "world", "land", "coalition", "country", "missionCommands",
+    "Unit", "Group", "StaticObject", "Object", "Airbase", "Weapon"
+  ]
+}

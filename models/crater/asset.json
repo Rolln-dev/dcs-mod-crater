@@ -1,0 +1,49 @@
+{
+  "id": "crater_dirt_12m",
+  "profile": "generic",
+  "size": "12m",
+  "collection": "ASSET",
+  "body": "rim",
+  "paints": ["dirt", "clod", "wood", "thrown_dirt"],
+  "texture_size": 2048,
+  "files": {
+    "lods": "../build/lods_wide.blend"
+  },
+  "materials": {
+    "crater_dirt": {
+      "tex": "crater_dirt_12m",
+      "dds": "crater_dirt_12m"
+    },
+    "crater_sheet": {
+      "tex": "crater_dirt_12m_sheet",
+      "dds": "crater_dirt_12m_sheet"
+    }
+  },
+  "model_tris": [2000, 6650],
+  "lods": [
+    { "name": "LOD_0_60", "tris": [2000, 6500] },
+    { "name": "LOD_1_250", "tris": [400, 1500] },
+    { "name": "LOD_2_1000", "tris": [100, 300] },
+    { "name": "LOD_3_5000", "tris": [20, 60] }
+  ],
+  "collision": { "max_tris": 320, "max_parts": 16 },
+  "hard_surface": false,
+  "closed": false,
+  "grounded": false,
+  "bake_range": 9.0,
+  "steps": [
+    { "name": "model", "run": "blender", "script": "source/build_model.py", "args": ["{asset}"] },
+    { "name": "check-mesh", "run": "blender", "script": "lib/check_mesh.py", "args": ["{asset}"] },
+    { "name": "check-crater", "run": "blender", "script": "source/check_crater.py", "args": ["{asset}"] },
+    { "name": "paint", "run": "python", "script": "source/paint.py", "args": ["{asset}"] },
+    { "name": "check-paint", "run": "blender", "script": "source/check_paint.py", "args": ["{asset}"] },
+    { "name": "look", "run": "blender", "script": "source/render_look.py", "args": ["{asset}"] },
+    { "name": "lods", "run": "blender", "script": "source/build_lods.py", "args": ["{asset}"] },
+    { "name": "wide", "run": "blender", "script": "source/wide_earth.py", "args": ["{asset}"] },
+    { "name": "check-rim-lods", "run": "blender", "script": "source/check_rim_lods.py", "args": ["{asset}"] },
+    { "name": "check-wide", "run": "blender", "script": "source/check_wide_earth.py", "args": ["{asset}"] },
+    { "name": "export", "run": "blender-addons", "script": "source/export_crater.py", "args": ["{asset}"] },
+    { "name": "check-export", "run": "blender-addons", "script": "source/check_export_crater.py", "args": ["{asset}"] },
+    { "name": "look-lods", "run": "blender", "script": "source/render_lod_switches.py", "args": ["{asset}"] }
+  ]
+}

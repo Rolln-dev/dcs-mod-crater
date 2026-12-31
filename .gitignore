@@ -1,0 +1,21 @@
+# Local working material: tickets, research, test logs and screenshots (over 2 GB).
+.scratch/
+prototype/
+missions/
+
+# Built files. The finished mod and its zips are on the Releases page.
+build/
+dist/
+models/*/build/
+models/*/reviews/
+
+# Other people's photos, for looking only.
+models/*/references/
+
+# Blender files are rebuilt by the scripts in models/*/source.
+*.blend
+*.blend1
+
+__pycache__/
+*.py[cod]
+Thumbs.db
