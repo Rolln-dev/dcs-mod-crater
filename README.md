@@ -24,7 +24,7 @@ Bombs leave real 3D craters and clear the trees around them. Works in every miss
 - **Solid rim:** aircraft that taxi into a crater get damaged or wrecked.
 - **Airfields:** craters on airfield pavement disappear after one hour.
 - **Multiplayer:** players who join later see the craters too. Crater icons stay off the F10 map.
-- **Restarts:** on a server, craters and cleared trees come back when the same mission starts again. Single player starts clean.
+- **Restarts:** on a server, craters and cleared trees come back when a mission with the same file name starts again. Single player starts clean.
 - **Limit:** at most 500 craters by default. After that, each new crater removes the oldest one.
 - **No crater:** on water and ships, on the roof of a building that still stands, or where a living unit is in the way. Practice, cluster and nuclear bombs leave nothing.
 
@@ -87,9 +87,15 @@ return {
 
 If your file has no `max_craters` line, 500 applies. You can add the line yourself.
 
-Saved craters are in the same folder, one `saved_<mission name>.lua` per mission.
-
 To switch the mod off for one mission, run this in a script at mission start: `BombCraters = { off = true }`
+
+### Saved craters go by mission file name
+
+Each mission has its own save file, named after its `.miz` file and kept next to `settings.lua`. `Red Flag 1.miz` saves to `saved_Red_Flag_1.lua`.
+
+- **Same file name:** the craters come back, also after you edit the mission.
+- **New file name:** the mission starts clean. To keep the craters, rename the save file to match while the mission isn't running.
+- **Different missions with the same file name** share one save file, even on different maps. Give each mission its own name.
 
 ## Chat commands
 
