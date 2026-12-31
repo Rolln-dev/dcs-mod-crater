@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.4.0 (2026-12-31)
+## v1.0.0 (2026-12-31)
 
 - New setting `max_craters` (default 500, 0 for no limit): when more craters are dropped than it allows, the oldest go; admins can also set it in chat with `-craters max 300`. The trees of the removed craters and of older clearings come back at the next mission start.
 - A player who may not use the chat commands is told their player ID, which is also written to the server's `dcs.log`. The README explains how to add it to `admins`.
