@@ -67,6 +67,22 @@ Only the server, the host or single player uses these. The first DCS start creat
 | `max_craters` | `500` | Most craters at once, the oldest go first; `0` = no limit |
 | `admins` | `{}` | Player IDs that may use the chat commands |
 
+A sample `settings.lua`, the defaults plus two admins:
+
+```lua
+return {
+    save = true,        -- multiplayer: keep craters and cleared trees between runs of a mission
+    save_solo = false,  -- the same for single player
+    max_craters = 500,  -- the oldest craters go when there are more; 0 = no limit
+
+    -- players who may use the chat commands
+    admins = {
+        "0123456789abcdef0123456789abcdef", -- Viper
+        "fedcba9876543210fedcba9876543210", -- Goose
+    },
+}
+```
+
 If your file has no `max_craters` line, 500 applies. You can add the line yourself.
 
 Saved craters are in the same folder, one `saved_<mission name>.lua` per mission.
