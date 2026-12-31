@@ -10,6 +10,8 @@
 ---@field craters BombCrater[]? The craters standing now.
 ---@field clearings Clearing[]? Every circle whose trees were cleared.
 ---@field changes number? Counts every change, so the hook can see cheaply whether anything changed.
+---@field max number? How many craters may stand; the oldest go first, 0 means no limit.
+---@field setMax fun(max: number)? Set the limit and drop the oldest craters over it.
 ---@field state fun(): string? The craters and clearings as Lua source for the save file.
 ---@field reset fun(): nil? Remove all craters and empty the clearings; trees come back only at the next mission start.
 BombCraters = BombCraters or {}
@@ -17,6 +19,8 @@ BombCraters = BombCraters or {}
 if BombCraters.off or BombCraters.running then return end
 BombCraters.running = true
 BombCraters.changes = 0
+-- the hook reads the limit from settings.lua and puts BombCratersMax in front of this script; without it there is no limit
+BombCraters.max = BombCratersMax or 0
 
 ---A place on the ground.
 ---@class GroundPoint
@@ -25,6 +29,7 @@ BombCraters.changes = 0
 
 ---One crater that stands in the mission.
 ---@class BombCrater : GroundPoint
+---@field id number Which bomb made it; the crater and the clearing of one hit share it, the lowest id is the oldest.
 ---@field name string Name of its static object.
 ---@field width number Outer width of the rim in metres.
 ---@field heading number Which way it faces in radians.
@@ -32,6 +37,7 @@ BombCraters.changes = 0
 
 ---One circle whose trees were cleared.
 ---@class Clearing : GroundPoint
+---@field id number Which bomb made it; the same id as the crater of that hit.
 ---@field radius number Metres.
 
 ---What a class of bombs does.
@@ -92,6 +98,9 @@ local falling = {}
 
 ---Number used for the last crater name.
 local lastNumber = 0
+
+---Id given to the last bomb hit; crater and clearing of one hit carry it, so the limit can drop both.
+local lastId = 0
 
 ---True while a saved state is being put back, so restoring does not raise the counter.
 local restoring = false
@@ -186,8 +195,9 @@ end
 ---Remove the trees in a circle. DCS offers this only as a trigger action on a zone.
 ---@param point GroundPoint Centre.
 ---@param radius number Metres.
+---@param id number Which bomb made this clearing.
 ---@return nil
-local function clearCircle(point, radius)
+local function clearCircle(point, radius, id)
     local zone = trigger.misc.addZone({
         name = string.format("BombCraters clearing %.0f %.0f %.2f", point.x, point.z, timer.getTime()),
         x = point.x, y = point.z, radius = radius, type = 0, hidden = true, color = { 1, 1, 1, 0.15 }, properties = {},
@@ -198,7 +208,7 @@ local function clearCircle(point, radius)
         flag = true,
         func = "if mission.trig.conditions[*]() then mission.trig.actions[*]() end; mission.trig.func[*] = nil;",
     })
-    clearings[#clearings + 1] = { x = point.x, z = point.z, radius = radius }
+    clearings[#clearings + 1] = { id = id, x = point.x, z = point.z, radius = radius }
     changed()
 end
 
@@ -214,6 +224,49 @@ local function removeCrater(crater)
             changed()
             return
         end
+    end
+end
+
+---The crater with the lowest id in a list, the oldest hit, and its position.
+---@param list BombCrater[] The craters.
+---@return BombCrater? oldest Nil when the list is empty.
+---@return integer? at Its position in the list.
+local function oldestCrater(list)
+    local oldest, at = nil, nil
+    for i, crater in ipairs(list) do
+        if oldest == nil or crater.id < oldest.id then
+            oldest, at = crater, i
+        end
+    end
+    return oldest, at
+end
+
+---Take every clearing of that age or older out of a list, in place: every crater that old is gone,
+---so those clearings are leftovers; their trees come back at the next mission start.
+---@param list Clearing[] The clearings.
+---@param id number The id of the youngest crater that went.
+---@return nil
+local function forgetOldClearings(list, id)
+    for i = #list, 1, -1 do
+        if list[i].id <= id then
+            table.remove(list, i)
+        end
+    end
+end
+
+---Take away craters while there are more than the limit allows, the lowest id first: that is the oldest hit.
+---Every clearing at least as old goes with it, so those trees come back at the next mission start.
+---@return nil
+local function trim()
+    local removed = 0
+    while BombCraters.max > 0 and #craters > BombCraters.max do
+        local oldest = oldestCrater(craters)
+        removeCrater(oldest)
+        forgetOldClearings(clearings, oldest.id)
+        removed = removed + 1
+    end
+    if removed > 0 then
+        note("removed %d oldest craters and their clearings, the limit is %d", removed, BombCraters.max)
     end
 end
 
@@ -242,11 +295,12 @@ end
 ---@param z number Metres east.
 ---@param width number Outer width of the rim in metres.
 ---@param heading number Which way it faces in radians.
+---@param id number Which bomb made it.
 ---@param airfield boolean? True on airfield pavement.
 ---@return BombCrater? crater Nil when it would lie on a roof.
-local function standCrater(x, z, width, heading, airfield)
+local function standCrater(x, z, width, heading, id, airfield)
     repeat lastNumber = lastNumber + 1 until not StaticObject.getByName("BombCrater " .. lastNumber)
-    local crater = { name = "BombCrater " .. lastNumber, x = x, z = z, width = width, heading = heading, temporary = airfield or nil }
+    local crater = { id = id, name = "BombCrater " .. lastNumber, x = x, z = z, width = width, heading = heading, temporary = airfield or nil }
     local shape = string.format(airfield and "crater_pavement_%d" or "crater_dirt_%d", width)
     if not airfield and groundCutsEarth(crater, width) then shape = shape .. "_bare" end
     -- dead: the F10 map of a multiplayer client shows every living static a script places, hidden or not
@@ -270,8 +324,9 @@ end
 ---@param point Vec3 Centre on the ground.
 ---@param width number Outer width of the rim in metres.
 ---@param surface number DCS surface type at the centre.
+---@param id number Which bomb made it.
 ---@return nil
-local function placeCrater(point, width, surface)
+local function placeCrater(point, width, surface, id)
     if livingWithin(point, width / 2) then return note("no crater at %.0f %.0f: something living there", point.x, point.z) end
     local smaller = {}
     for _, crater in ipairs(craters) do
@@ -282,7 +337,8 @@ local function placeCrater(point, width, surface)
     end
     for _, crater in ipairs(smaller) do removeCrater(crater) end
     local airfield = surface == land.SurfaceType.RUNWAY
-    local crater = standCrater(point.x, point.z, width, math.random() * 2 * math.pi, airfield)
+    local crater = standCrater(point.x, point.z, width, math.random() * 2 * math.pi, id, airfield)
+    trim() -- the crater just placed carries the highest id, so it is the last to go
     if airfield and crater then
         timer.scheduleFunction(function() guarded(removeCrater, crater) end, nil, timer.getTime() + RUNWAY_REPAIR)
     end
@@ -299,10 +355,13 @@ local function impact(typeName, point)
     local surface = land.getSurfaceType({ x = point.x, y = point.z })
     if surface == land.SurfaceType.WATER or surface == land.SurfaceType.SHALLOW_WATER then return end
     local width = bomb.crater and size.width
-    guarded(clearCircle, point, size.clear)
+    -- one id for the whole hit: crater and clearing share it, and the limit pairs them up again with it
+    lastId = lastId + 1
+    local id = lastId
+    guarded(clearCircle, point, size.clear, id)
     if not width then return end
     -- one second later, hidden by the explosion, a vehicle or a house that was hit is gone and no longer in the way
-    timer.scheduleFunction(function() guarded(placeCrater, point, width, surface) end, nil, timer.getTime() + 1)
+    timer.scheduleFunction(function() guarded(placeCrater, point, width, surface, id) end, nil, timer.getTime() + 1)
 end
 
 ---Find where a bomb hit the ground after it disappeared.
@@ -387,13 +446,14 @@ local function state()
     local out = { "return {", "craters = {" }
     for _, crater in ipairs(craters) do
         if not crater.temporary then
-            out[#out + 1] = string.format("{ x = %s, z = %s, width = %s, heading = %s },",
-                num(crater.x), num(crater.z), num(crater.width), num(crater.heading))
+            out[#out + 1] = string.format("{ id = %d, x = %s, z = %s, width = %s, heading = %s },",
+                crater.id, num(crater.x), num(crater.z), num(crater.width), num(crater.heading))
         end
     end
     out[#out + 1] = "}, clearings = {"
     for _, clearing in ipairs(clearings) do
-        out[#out + 1] = string.format("{ x = %s, z = %s, radius = %s },", num(clearing.x), num(clearing.z), num(clearing.radius))
+        out[#out + 1] = string.format("{ id = %d, x = %s, z = %s, radius = %s },",
+            clearing.id, num(clearing.x), num(clearing.z), num(clearing.radius))
     end
     out[#out + 1] = "} }"
     return table.concat(out, "\n")
@@ -404,21 +464,61 @@ end
 ---@param saved table State as written by state(), or an older save file.
 ---@return nil
 local function restore(saved)
+    local saved_craters, saved_clearings = saved.craters or {}, saved.clearings or {}
+    -- files up to 0.3.1 have no ids; both lists are in order of time and nearly every crater has a
+    -- clearing, so number the clearings 1, 2, 3... and give each crater the id of the clearing at the
+    -- same place; a crater without such a clearing gets id 0, which makes it the oldest
+    local highest = 0
+    for _, entry in ipairs(saved_craters) do
+        if entry.id and entry.id > highest then highest = entry.id end
+    end
+    for _, entry in ipairs(saved_clearings) do
+        if entry.id and entry.id > highest then highest = entry.id end
+    end
+    if highest == 0 then
+        for n, clearing in ipairs(saved_clearings) do
+            clearing.id = n
+        end
+        for _, crater in ipairs(saved_craters) do
+            crater.id = 0
+            for _, clearing in ipairs(saved_clearings) do
+                if math.abs(crater.x - clearing.x) <= 0.02 and math.abs(crater.z - clearing.z) <= 0.02 then
+                    crater.id = clearing.id
+                    break
+                end
+            end
+        end
+        highest = #saved_clearings
+    end
+    lastId = highest -- new hits continue above every id of the file
+    -- with a limit the lowest ids go here, before any tree is cleared and any crater placed,
+    -- so those trees stand again in this very run
+    local dropped = 0
+    while BombCraters.max > 0 and #saved_craters > BombCraters.max do
+        local oldest, at = oldestCrater(saved_craters)
+        forgetOldClearings(saved_clearings, oldest.id)
+        table.remove(saved_craters, at)
+        dropped = dropped + 1
+    end
     restoring = true
-    for _, clearing in ipairs(saved.clearings or {}) do
-        clearCircle({ x = clearing.x, z = clearing.z }, clearing.radius)
+    for _, clearing in ipairs(saved_clearings) do
+        clearCircle({ x = clearing.x, z = clearing.z }, clearing.radius, clearing.id)
     end
     local placed, skipped = 0, 0
-    for _, old in ipairs(saved.craters or {}) do
+    for _, old in ipairs(saved_craters) do
         -- a width this script no longer makes is skipped, its clearing stays; and after a restart bombed houses stand again, so theirs would lie on the roof
         local point = onGround(old.x, old.z)
-        if KNOWN_WIDTHS[old.width or 0] and not livingWithin(point, old.width / 2) and standCrater(old.x, old.z, old.width, old.heading) then
+        if KNOWN_WIDTHS[old.width or 0] and not livingWithin(point, old.width / 2) and standCrater(old.x, old.z, old.width, old.heading, old.id) then
             placed = placed + 1
         else
             skipped = skipped + 1
         end
     end
     restoring = false
+    if dropped > 0 then
+        changed() -- raise the counter so the hook writes the shortened save back
+        note("dropped %d craters over the limit of %d, with their clearings", dropped, BombCraters.max)
+    end
     note("restored %d craters, %d skipped, %d clearings", placed, skipped, #clearings)
 end
 
@@ -444,8 +544,17 @@ local function reset()
     note("reset by command")
 end
 
+---Set the crater limit and take away the oldest craters over it; 0 lifts the limit.
+---@param max number The new limit.
+---@return nil
+local function setMax(max)
+    BombCraters.max = max
+    trim()
+end
+
 BombCraters.impact, BombCraters.craters = impact, craters
 BombCraters.clearings, BombCraters.state, BombCraters.reset = clearings, state, reset
+BombCraters.setMax = setMax
 note("running on %s", tostring(env.mission.theatre))
 
 if type(BombCratersSaved) == "table" then

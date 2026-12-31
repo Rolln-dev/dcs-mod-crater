@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.4.0 (2026-12-31)
+
+- New setting `max_craters` (default 500, 0 for no limit): when more craters are dropped than it allows, the oldest go; admins can also set it in chat with `-craters max 300`. The trees of the removed craters and of older clearings come back at the next mission start.
+- A player who may not use the chat commands is told their player ID, which is also written to the server's `dcs.log`. The README explains how to add it to `admins`.
+- A new install gets its settings file at the first DCS start, before any mission, with an example for `admins`.
+- Fixed: a multiplayer server with `save = false` and `save_solo = true` saved its craters anyway.
+- Settings and saved craters are now together in `Scripts\BombCraters` of the DCS Saved Games folder. Existing files move there by themselves.
+
 ## v0.3.1 (2026-12-31)
 
 - Craters no longer show as icons on the F10 map. This covers new craters, craters restored after a restart, and players who join later.

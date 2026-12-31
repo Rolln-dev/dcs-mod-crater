@@ -30,12 +30,14 @@ assert(loadfile("mod/Scripts/bombs.lua"))()
 
 ---Start a fresh fake world, run the script on it.
 ---@param options? table Fake world options, see fake_dcs.lua.
+---@param max? number The BombCratersMax global the script starts with, nil for no limit.
 ---@return FakeWorld world The fake and its handles.
-local function run(options)
+local function run(options, max)
     local world = fake_dcs(options)
     ---@type BombCratersApi?
     BombCraters = nil
     BombCratersSaved = nil
+    BombCratersMax = max
     script_chunk()
     return world
 end
@@ -43,12 +45,14 @@ end
 ---Start a fresh fake world and run the script over a saved state, as the hook does on a restart.
 ---@param options? table Fake world options.
 ---@param saved table The parsed save file.
+---@param max? number The BombCratersMax global the script starts with, nil for no limit.
 ---@return FakeWorld world The fake and its handles.
-local function run_saved(options, saved)
+local function run_saved(options, saved, max)
     local world = fake_dcs(options)
     ---@type BombCratersApi?
     BombCraters = nil
     BombCratersSaved = saved
+    BombCratersMax = max
     script_chunk()
     BombCratersSaved = nil
     return world
@@ -292,7 +296,7 @@ do
     }
     local w = fake_dcs()
     w.addObject({ category = "scenery", name = "House", x = 100, z = 0, life = 150, l = 20, w = 10, roof = 4.9 })
-    BombCraters, BombCratersSaved = nil, { craters = { { x = 100, z = 0, width = 24, heading = 1 }, { x = 200, z = 0, width = 24, heading = 1 } }, clearings = {} }
+    BombCraters, BombCratersMax, BombCratersSaved = nil, nil, { craters = { { x = 100, z = 0, width = 24, heading = 1 }, { x = 200, z = 0, width = 24, heading = 1 } }, clearings = {} }
     script_chunk()
     BombCratersSaved = nil
     local saved = parse_state(BombCraters.state() --[[@as string]])
@@ -550,6 +554,186 @@ do
     local restored, restored_dead = count(run_saved({}, { craters = { { x = 0, z = 0, width = 24, heading = 1 } }, clearings = {} }))
     record("17 craters stay off the F10 map", fresh == 2 and fresh_dead == 2 and restored == 1 and restored_dead == 1,
         string.format("new %d, dead %d; restored %d, dead %d", fresh, fresh_dead, restored, restored_dead))
+end
+
+-- 18. the crater limit: with a limit the oldest craters go first, the newest ones also survive a save restore,
+--     and setMax works on a running mission
+do
+    ---Whether two x positions are the same place.
+    ---@param a number One x.
+    ---@param b number The other x.
+    ---@return boolean same
+    local function same(a, b) return math.abs(a - b) < 1 end
+
+    -- limit 3, four Mk-82 at x = 0, 100, 200, 300: 100, 200 and 300 stand, in that order, in state() too
+    local w = run(nil, 3)
+    for _, x in ipairs({ 0, 100, 200, 300 }) do
+        bombDown(w, "weapons.bombs.Mk_82", x, 0)
+        w.advance(5)
+    end
+    local standing = w.craters()
+    local xs = {}
+    for _, one in ipairs(standing) do xs[#xs + 1] = one.x end
+    local kept = #standing == 3 and same(xs[1], 100) and same(xs[2], 200) and same(xs[3], 300)
+    local listed = parse_state(BombCraters.state())
+    local listed_ok = #listed.craters == 3 and same(listed.craters[1].x, 100)
+        and same(listed.craters[2].x, 200) and same(listed.craters[3].x, 300)
+
+    -- a save with five craters and limit 2: only the last two come back, and the counter rises
+    local five = { craters = {}, clearings = {} }
+    for n = 0, 4 do
+        five.craters[n + 1] = { x = n * 100, z = 0, width = 12, heading = 0 }
+        five.clearings[n + 1] = { x = n * 100, z = 0, radius = 12 }
+    end
+    local w2 = run_saved({}, five, 2)
+    local restored = w2.craters()
+    local restored_ok = #restored == 2 and same(restored[1].x, 300) and same(restored[2].x, 400)
+        and BombCraters.changes > 0 and #w2.circles() == 2
+
+    -- setMax on a running mission: 1 leaves only the newest, 0 lifts the limit again
+    local w3 = run()
+    for _, x in ipairs({ 0, 500, 1000 }) do
+        bombDown(w3, "weapons.bombs.Mk_82", x, 0)
+        w3.advance(5)
+    end
+    BombCraters.setMax(1)
+    local after_one = w3.craters()
+    local max1_ok = #after_one == 1 and same(after_one[1].x, 1000)
+    BombCraters.setMax(0)
+    bombDown(w3, "weapons.bombs.Mk_82", 1500, 0)
+    w3.advance(5)
+    local max0_ok = #w3.craters() == 2
+
+    -- no BombCratersMax and limit 0 remove nothing
+    local free_no_max = {}
+    local cases = { { max = nil }, { max = 0 } }
+    for _, case in ipairs(cases) do
+        local world = run(nil, case.max)
+        for _, x in ipairs({ 0, 100, 200, 300 }) do
+            bombDown(world, "weapons.bombs.Mk_82", x, 0)
+        end
+        world.advance(10)
+        free_no_max[#free_no_max + 1] = #world.craters()
+    end
+    local free_ok = free_no_max[1] == 4 and free_no_max[2] == 4
+
+    record("18 the crater limit drops the oldest craters",
+        kept and listed_ok and restored_ok and max1_ok and max0_ok and free_ok,
+        string.format("limit 3 leaves x=%s; five restored at limit 2: craters %d, circles %d, counter %d; "
+            .. "setMax(1) leaves %d; setMax(0) then one more: %d; no limit %d, limit 0: %d",
+            table.concat(xs, ","), #restored, #w2.circles(), BombCraters.changes,
+            #after_one, #w3.craters(), free_no_max[1], free_no_max[2]))
+end
+
+-- 19. ids pair craters with their clearings: the limit drops a crater together with all clearings at
+--     least as old, and save files without ids get ids that keep the age order
+do
+    ---Whether two x positions are the same place.
+    ---@param a number One x.
+    ---@param b number The other x.
+    ---@return boolean same
+    local function same(a, b) return math.abs(a - b) < 1 end
+
+    ---The x positions of parsed state entries.
+    ---@param list any[] Craters or clearings from a parsed state.
+    ---@return number[] xs
+    local function xsof(list)
+        local xs = {}
+        for _, one in ipairs(list) do xs[#xs + 1] = one.x end
+        return xs
+    end
+
+    -- crater and clearing of one hit share an id, the two hits have different ones
+    local w = run()
+    bombDown(w, "weapons.bombs.Mk_82", 0, 0)
+    bombDown(w, "weapons.bombs.Mk_83", 500, 0)
+    w.advance(5)
+    local st = parse_state(BombCraters.state())
+    local pairs_ok = #st.craters == 2 and #st.clearings == 2
+        and st.craters[1].id == st.clearings[1].id and st.craters[2].id == st.clearings[2].id
+        and st.craters[1].id ~= st.craters[2].id
+
+    -- limit 3 and four hits: the oldest hit's clearing is gone from state(), the three newer ones stay
+    local w2 = run(nil, 3)
+    for _, x in ipairs({ 0, 100, 200, 300 }) do
+        bombDown(w2, "weapons.bombs.Mk_82", x, 0)
+        w2.advance(5)
+    end
+    local st2 = parse_state(BombCraters.state())
+    local xs2 = xsof(st2.clearings)
+    local gone_ok = #st2.clearings == 3 and #xs2 == 3 and same(xs2[1], 100) and same(xs2[2], 200) and same(xs2[3], 300)
+
+    -- small-bomb clearings: the one older than the removed crater goes with it, a newer one stays
+    local w3 = run(nil, 1)
+    bombDown(w3, "weapons.bombs.AN_M57", 0, 0)
+    w3.advance(5)
+    bombDown(w3, "weapons.bombs.Mk_82", 100, 0)
+    w3.advance(5)
+    bombDown(w3, "weapons.bombs.AN_M57", 200, 0)
+    w3.advance(5)
+    bombDown(w3, "weapons.bombs.Mk_82", 300, 0)
+    w3.advance(5)
+    local st3 = parse_state(BombCraters.state())
+    local small_ok = #st3.craters == 1 and same(st3.craters[1].x, 300)
+        and #st3.clearings == 2 and same(xsof(st3.clearings)[1], 200) and same(xsof(st3.clearings)[2], 300)
+
+    -- a save whose craters are listed in shuffled order: the limit drops the lowest ids, not the first
+    -- entries, and the dropped hit's clearing is not cleared again
+    local shuffled = {
+        craters = {
+            { id = 3, x = 300, z = 0, width = 12, heading = 0 },
+            { id = 1, x = 100, z = 0, width = 12, heading = 0 },
+            { id = 2, x = 200, z = 0, width = 12, heading = 0 },
+        },
+        clearings = {
+            { id = 1, x = 100, z = 0, radius = 12 },
+            { id = 2, x = 200, z = 0, radius = 12 },
+            { id = 3, x = 300, z = 0, radius = 12 },
+        },
+    }
+    local w4 = run_saved({}, shuffled, 2)
+    local shuffled_left = w4.craters()
+    local shuffled_ok = #shuffled_left == 2 and same(shuffled_left[1].x, 300) and same(shuffled_left[2].x, 200)
+        and #w4.circles() == 2
+
+    -- a save without ids with a crater-less clearing between two craters keeps the right age order:
+    -- the clearings get 1, 2, 3, the craters 1 and 3, so the first crater goes and the middle clearing stays
+    local between = {
+        craters = {
+            { x = 0, z = 0, width = 12, heading = 0 },
+            { x = 100, z = 0, width = 12, heading = 0 },
+        },
+        clearings = {
+            { x = 0, z = 0, radius = 12 },
+            { x = 50, z = 0, radius = 5 },
+            { x = 100, z = 0, radius = 12 },
+        },
+    }
+    local w5 = run_saved({}, between, 1)
+    local between_circles = #w5.circles()
+    bombDown(w5, "weapons.bombs.Mk_82", 200, 0)
+    w5.advance(5)
+    local st5 = parse_state(BombCraters.state())
+    local between_ok = between_circles == 2 and #st5.craters == 1 and same(st5.craters[1].x, 200)
+        and st5.craters[1].id == 4 and #st5.clearings == 1 and same(st5.clearings[1].x, 200)
+
+    -- a runway crater that goes after the repair time keeps its clearing
+    local w6 = run({ surface = function()
+        return land.SurfaceType.RUNWAY
+    end })
+    bombDown(w6, "weapons.bombs.Mk_82", 0, 0)
+    w6.advance(3605)
+    local st6 = parse_state(BombCraters.state())
+    local repair_ok = #w6.craters() == 0 and #st6.clearings == 1
+
+    record("19 ids pair craters and clearings, old files keep the age order",
+        pairs_ok and gone_ok and small_ok and shuffled_ok and between_ok and repair_ok,
+        string.format("paired ids %s; clearings after limit 3: x=%s; small: craters %d clearings %d; "
+            .. "shuffled: craters %d circles %d; between: circles %d, then crater id %d clearings %d; "
+            .. "repair keeps clearing %d",
+            tostring(pairs_ok), table.concat(xs2, ","), #st3.craters, #st3.clearings,
+            #shuffled_left, #w4.circles(), between_circles, st5.craters[1] and st5.craters[1].id or -1,
+            #st5.clearings, #st6.clearings))
 end
 
 -- verdict

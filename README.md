@@ -6,6 +6,10 @@ Bombs leave real 3D craters and clear the trees around them. Works in every miss
 
 ![Craters after a bomb carpet](docs/images/bomb-carpet.jpg)
 
+![Close-up of a crater in a runway](docs/images/runway-crater-close.jpg)
+
+![Aerial view of a cratered runway](docs/images/runway-craters-aerial.jpg)
+
 ## What it does
 
 | Bomb | Crater |
@@ -21,31 +25,81 @@ Bombs leave real 3D craters and clear the trees around them. Works in every miss
 - **Airfields:** craters on airfield pavement disappear after one hour.
 - **Multiplayer:** players who join later see the craters too. Crater icons stay off the F10 map.
 - **Restarts:** on a server, craters and cleared trees come back when the same mission starts again. Single player starts clean.
+- **Limit:** at most 500 craters by default. After that, each new crater removes the oldest one.
 - **No crater:** on water and ships, on the roof of a building that still stands, or where a living unit is in the way. Practice, cluster and nuclear bombs leave nothing.
+
+## Requirements
+
+| | Needs the mod? | Settings and saved craters |
+|---|---|---|
+| Server or host | Yes | Yes, kept here |
+| Every player | Yes, for the crater models | Not used |
+| Single player | Yes | Yes, but saving is off by default |
+
+Missions don't have to be changed.
+
+**Players without the mod** can still join, and DCS doesn't warn them. They see the cleared trees, but no craters at all. So tell your players to install it.
 
 ## Install
 
-Get it from the [Releases page](https://github.com/Rolln-dev/dcs-mod-crater/releases/latest). It says which file to pick for OvGME, Open Mod Manager or installing by hand.
+The steps are the same for a server and a player:
 
-It goes into `Saved Games\DCS`, not into the DCS installation folder. **In multiplayer the server and every player need it.**
+1. Download the mod from the [Releases page](https://github.com/Rolln-dev/dcs-mod-crater/releases/latest). It says which file to pick for OvGME, Open Mod Manager or installing by hand.
+2. Install it into `Saved Games\DCS`, not into the DCS installation folder. A dedicated server has its own folder in `Saved Games`.
+3. Restart DCS or the server.
+
+You should then have:
+
+```
+Saved Games\DCS\
+  Mods\tech\BombCraters\
+  Scripts\Hooks\BombCraters_hook.lua
+```
 
 ## Settings
 
-`Saved Games\DCS\Config\BombCraters.lua` is made at the first mission start:
+Only the server, the host or single player uses these. The first DCS start creates `Scripts\BombCraters\settings.lua` in the same Saved Games folder. Restart the mission after editing it.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `save` | `true` | A server keeps craters between runs of a mission |
 | `save_solo` | `false` | Keep craters in single player too |
-| `admins` | `{}` | Player IDs (UCID) that may write `-craters reset` in chat |
+| `max_craters` | `500` | Most craters at once, the oldest go first; `0` = no limit |
+| `admins` | `{}` | Player IDs that may use the chat commands |
+
+If your file has no `max_craters` line, 500 applies. You can add the line yourself.
+
+Saved craters are in the same folder, one `saved_<mission name>.lua` per mission.
 
 To switch the mod off for one mission, run this in a script at mission start: `BombCraters = { off = true }`
+
+## Chat commands
+
+| Command | What it does |
+|---|---|
+| `-craters max` | Shows the crater limit |
+| `-craters max 300` | Changes the limit now and saves it; `0` = no limit |
+| `-craters reset` | Removes all craters and the save file of this mission |
+
+Cleared trees come back at the next mission start: all of them after a reset, and those as old as the removed craters or older when the limit removes some.
+
+**Who may use them:** the host, and every player listed in `admins`. To add a player:
+
+1. The player joins the server and types `-craters max` in chat. The server refuses and answers with their player ID (UCID).
+2. Copy the ID from `Logs\dcs.log` in the server's Saved Games folder. Search for `command refused`.
+3. Put it in `settings.lua` on the server, in quotes, with a comma between several:
+
+   ```lua
+   admins = { "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210" },
+   ```
+
+4. Restart the mission.
 
 ## Known limits
 
 - Tested with DCS 2.9.34.31370, mostly on Caucasus with AI aircraft on a dedicated server.
 - DCS cannot dig into the ground, so a crater is a raised rim around an open floor, with the depth painted in.
-- A test client crashed once while joining a server with about 290 craters. It didn't happen again, and the cause is unknown.
+- A test client crashed once while joining a server with about 290 craters. The cause is unknown. Five later joins with 500 craters worked.
 
 ## Source
 

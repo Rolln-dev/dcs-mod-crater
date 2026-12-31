@@ -237,6 +237,12 @@ function lfs.writedir() end
 ---@return string? err Reason.
 function lfs.mkdir(path) end
 
+---Remove an empty folder.
+---@param path string Folder path.
+---@return boolean? ok True on success, nil when the folder is missing or not empty.
+---@return string? err Reason.
+function lfs.rmdir(path) end
+
 ---Ask something about a path.
 ---@param path string File or folder.
 ---@param name? string "mode", "size", "modification" or "attributes".

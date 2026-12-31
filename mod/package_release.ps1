@@ -27,7 +27,7 @@ Bomb Craters v$version
 Bombs clear trees and leave 3D craters: 12 m for 500 lb, 18 m for 1,000 lb, 24 m for 2,000 lb and up.
 Works in every mission by itself. In multiplayer the server and every player need it.
 
-Settings: Saved Games\DCS\Config\BombCraters.lua (made at the first mission start)
+Settings: Saved Games\DCS\Scripts\BombCraters\settings.lua (made at the first DCS start)
 Source, help and license (MIT): https://github.com/Rolln-dev/dcs-mod-crater
 "@
 $manual = @"
@@ -44,8 +44,8 @@ Nothing goes into the DCS installation folder. Drag the Mods and Scripts folders
 Restart DCS or the server.
 
 Update: delete Mods\tech\BombCraters, then do the same with the new version.
-Uninstall: delete the two items above. Settings and saved craters stay in Config\BombCraters.lua and
-the BombCraters folder of Saved Games\DCS; delete them too if you want nothing left.
+Uninstall: delete the two items above. Settings and saved craters stay in
+Scripts\BombCraters; delete that folder too if you want nothing left.
 "@
 $manager = @"
 $about

@@ -3,13 +3,15 @@
 ---at simulation start the hook reads bombs.lua and craters.lua from the mod folder and sends both through one
 ---a_do_script call, because separate dostring_in calls would not share the globals the first one defined.
 ---Where saving applies the hook puts the state saved from an earlier run of the same mission in front of the chunk,
----writes the state back every ten seconds it changed, and answers the "-craters reset" chat command of an admin.
+---writes the state back every ten seconds it changed, and answers the "-craters reset" and "-craters max" chat
+---commands of an admin.
 
----What <writedir>Config/BombCraters.lua holds.
+---What <writedir>Scripts/BombCraters/settings.lua holds.
 ---@class BombCratersSettings
 ---@field save boolean Keep craters between runs of a mission on a multiplayer server.
 ---@field save_solo boolean Keep craters between runs of a mission in single player.
----@field admins string[] UCIDs allowed to write "-craters reset" in chat.
+---@field max_craters number How many craters may stand; the oldest go first, 0 means no limit.
+---@field admins string[] UCIDs allowed to write "-craters reset" and "-craters max" in chat.
 
 ---Read a whole file in binary mode.
 ---@param path string File path.
@@ -39,6 +41,23 @@ local function write_file(path, text)
     return os.rename(path .. ".tmp", path) ~= nil
 end
 
+---The folder for the settings and the saved craters, outside the mod folder so that an update leaves them alone.
+---@return string folder Path with a slash at the end.
+local function data_folder()
+    return lfs.writedir() .. "Scripts/BombCraters/"
+end
+
+---Move a file from the place used up to 0.3.1, unless the new one is there already.
+---DCS logs an error for a rename that finds no file, so look first.
+---@param old string Old path.
+---@param new string New path.
+---@return nil
+local function move_old(old, new)
+    if read_file(old) ~= nil and read_file(new) == nil then
+        os.rename(old, new)
+    end
+end
+
 ---Ask one expression of the mission Lua state; the answer always comes back as text.
 ---@param expression string Lua to return, run in the mission state.
 ---@return string answer The value as text, empty when the mission has none.
@@ -64,42 +83,95 @@ local last_change = nil
 ---Real time the counter was last asked at.
 local last_ask = 0
 
+---The settings of a fresh install, used when the file is missing or broken.
+---@return BombCratersSettings settings The default settings.
+local function defaults()
+    return { save = true, save_solo = false, max_craters = 500, admins = {} }
+end
+
 ---Read the settings file, writing it with the defaults when it is not there.
 ---@return BombCratersSettings settings The settings, or the defaults after a broken file.
 local function load_settings()
-    local path = lfs.writedir() .. "Config/BombCraters.lua"
+    local path = data_folder() .. "settings.lua"
+    lfs.mkdir(data_folder())
+    move_old(lfs.writedir() .. "Config/BombCraters.lua", path)
     local text = read_file(path)
     if text == nil then
-        lfs.mkdir(lfs.writedir() .. "Config")
         write_file(path, table.concat({
-            "---Bomb Craters settings. Edit, then restart the mission to apply.",
+            "---Bomb Craters settings, used by the server, the host or single player. Edit, then restart the mission to apply.",
             "return {",
-            "    save = true,        -- a multiplayer server keeps craters between runs of a mission",
-            "    save_solo = false,  -- keep craters in single player too",
-            "    admins = {},        -- UCIDs allowed to write \"-craters reset\" in chat",
+            "    save = true,        -- multiplayer: keep craters and cleared trees between runs of a mission",
+            "    save_solo = false,  -- the same for single player",
+            "    max_craters = 500,  -- the oldest craters go when there are more; 0 = no limit",
+            "",
+            "    -- Player IDs that may write \"-craters reset\" and \"-craters max 300\" in chat; the host always may.",
+            "    -- A player who writes \"-craters max\" is told their ID, it is also in the server's dcs.log.",
+            "    admins = {",
+            "        -- \"0123456789abcdef0123456789abcdef\",",
+            "    },",
             "}",
             "",
         }, "\n"))
-        return { save = true, save_solo = false, admins = {} }
+        return defaults()
     end
     local chunk = loadstring(text)
     if chunk == nil then
         log.write("BombCraters", log.ERROR, "settings file is broken, using defaults: " .. path)
-        return { save = true, save_solo = false, admins = {} }
+        return defaults()
     end
     local ok, loaded = pcall(setfenv(chunk, {}))
     if not ok or type(loaded) ~= "table" then
         log.write("BombCraters", log.ERROR, "settings file is not a table, using defaults: " .. path)
-        return { save = true, save_solo = false, admins = {} }
+        return defaults()
     end
-    return { save = loaded.save == true, save_solo = loaded.save_solo == true, admins = loaded.admins or {} }
+    -- settings files written before this release have no max_craters, so a missing or broken value falls back
+    local max_craters = loaded.max_craters
+    if type(max_craters) ~= "number" or max_craters < 0 or max_craters ~= math.floor(max_craters) then
+        max_craters = 500
+    end
+    return { save = loaded.save == true, save_solo = loaded.save_solo == true, max_craters = max_craters, admins = loaded.admins or {} }
 end
 
----The save file of the mission DCS is running, named after it.
+---Put a new crater limit into the settings file, keeping the rest of it the way the user wrote it.
+---@param max number The new limit, a whole number.
+---@return boolean ok True when the changed file is in place.
+local function save_max(max)
+    local path = data_folder() .. "settings.lua"
+    local text = read_file(path)
+    if text == nil then
+        return false
+    end
+    local entry = "max_craters = " .. string.format("%d", max)
+    -- change the number where it stands; files from before the setting get the line after the first return {
+    local changed_text, replaced = text:gsub("max_craters%s*=%s*%-?[%d%.]+", function()
+        return entry
+    end)
+    if replaced == 0 then
+        changed_text = changed_text:gsub("return%s*{", function()
+            return "return {\n    " .. entry .. ","
+        end, 1)
+    end
+    -- check the new text like load_settings does, so a bad edit never replaces a good file
+    local chunk = loadstring(changed_text)
+    if chunk == nil then
+        return false
+    end
+    local ok, loaded = pcall(setfenv(chunk, {}))
+    if not ok or type(loaded) ~= "table" or loaded.max_craters ~= max then
+        return false
+    end
+    return write_file(path, changed_text)
+end
+
+---The save file of the mission DCS is running, named after it; one from the folder used up to 0.3.1 is moved here first.
 ---@return string path Save file path.
 local function save_path()
     local name = (DCS.getMissionName() or "mission"):gsub("[^%w%-_]", "_")
-    return lfs.writedir() .. "BombCraters/" .. name .. ".lua"
+    local path = data_folder() .. "saved_" .. name .. ".lua"
+    local old_folder = lfs.writedir() .. "BombCraters"
+    move_old(old_folder .. "/" .. name .. ".lua", path)
+    lfs.rmdir(old_folder) -- goes only once it is empty
+    return path
 end
 
 ---Whether a UCID may command the mod.
@@ -127,11 +199,12 @@ local function on_simulation_start()
             return
         end
         settings = load_settings()
-        saving = DCS.isMultiplayer() and settings.save or settings.save_solo
-        save_file = saving and save_path() or nil
-        if saving then
-            lfs.mkdir(lfs.writedir() .. "BombCraters")
+        if DCS.isMultiplayer() then
+            saving = settings.save
+        else
+            saving = settings.save_solo
         end
+        save_file = saving and save_path() or nil
         last_change = nil
 
         local scripts = lfs.writedir() .. "Mods/tech/BombCraters/Scripts/"
@@ -148,7 +221,9 @@ local function on_simulation_start()
             return
         end
 
-        local chunk = bombs .. "\n" .. craters
+        -- the crater limit goes in front of the script, also when there is no save file to restore
+        local chunk = "BombCratersMax = " .. string.format("%d", settings.max_craters) .. "\n"
+            .. bombs .. "\n" .. craters
         local file = save_file
         local saved = file and read_file(file) or nil
         if file ~= nil and saved ~= nil then
@@ -205,7 +280,8 @@ local function on_simulation_frame()
     end
 end
 
----Chat callback: "-craters reset" from the server player or an admin resets and clears the save file.
+---Chat callback: "-craters reset" from the server player or an admin resets and clears the save file;
+---"-craters max <n>" sets the crater limit and saves it, "-craters max" alone asks for the current limit.
 ---@param player_id number DCS player id.
 ---@param message string The chat message.
 ---@param to_all boolean? True when it went to everybody.
@@ -217,22 +293,53 @@ local function on_player_try_send_chat(player_id, message, to_all)
             return
         end
         local text = (message or ""):match("^%s*(.-)%s*$"):lower()
-        if text ~= "-craters reset" then
+        -- "-craters maximum" and every other text are no commands and go through untouched
+        if text ~= "-craters reset" and text ~= "-craters max" and text:find("^%-craters max%s") == nil then
             return
         end
         command = true
         if not is_admin(player_id) then
-            net.send_chat_to("BombCraters: only admins may reset the craters.", player_id)
+            -- DCS shows a player's id nowhere, so say it here; the log is where the server owner can copy it from
+            local ucid = tostring(net.get_player_info(player_id, "ucid"))
+            local name = tostring(net.get_player_info(player_id, "name"))
+            log.write("BombCraters", log.INFO, "command refused, " .. name .. " is not an admin, player ID: " .. ucid)
+            net.send_chat_to("BombCraters: only admins may do that. Your player ID: " .. ucid, player_id)
             return
         end
-        net.dostring_in("mission", "a_do_script(" .. string.format("%q", "if BombCraters and BombCraters.reset then BombCraters.reset() end") .. ")")
-        local file = save_file
-        if file ~= nil then
-            os.remove(file)
+        if text == "-craters reset" then
+            net.dostring_in("mission", "a_do_script(" .. string.format("%q", "if BombCraters and BombCraters.reset then BombCraters.reset() end") .. ")")
+            local file = save_file
+            if file ~= nil then
+                os.remove(file)
+            end
+            last_change = nil
+            log.write("BombCraters", log.INFO, "craters reset by player " .. tostring(player_id))
+            net.send_chat_to("BombCraters: craters reset, the save file is gone.", player_id)
+            return
         end
-        last_change = nil
-        log.write("BombCraters", log.INFO, "craters reset by player " .. tostring(player_id))
-        net.send_chat_to("BombCraters: craters reset, the save file is gone.", player_id)
+        if text == "-craters max" then
+            local current = (settings or {}).max_craters or 500
+            net.send_chat_to(current == 0 and "BombCraters: no crater limit."
+                or "BombCraters: limit is " .. current .. " craters.", player_id)
+            return
+        end
+        local wanted = text:match("^%-craters max%s+(%d%d?%d?%d?%d?)$")
+        if wanted == nil then
+            net.send_chat_to("BombCraters: write -craters max 500, or 0 for no limit.", player_id)
+            return
+        end
+        local n = tonumber(wanted)
+        -- even when the file stays untouched the running mission gets the new limit
+        local stored = save_max(n)
+        settings.max_craters = n
+        net.dostring_in("mission", "a_do_script(" .. string.format("%q", "if BombCraters and BombCraters.setMax then BombCraters.setMax(" .. wanted .. ") end") .. ")")
+        if stored then
+            net.send_chat_to(n == 0 and "BombCraters: no crater limit now."
+                or "BombCraters: limit is now " .. n .. " craters.", player_id)
+        else
+            net.send_chat_to("BombCraters: limit is " .. n .. " until the next mission start, could not save it to settings.lua.", player_id)
+        end
+        log.write("BombCraters", log.INFO, "crater limit " .. n .. " set by player " .. tostring(player_id) .. ", saved: " .. tostring(stored))
     end)
     if not ok then
         log.write("BombCraters", log.ERROR, "chat command failed: " .. tostring(err))
@@ -240,6 +347,12 @@ local function on_player_try_send_chat(player_id, message, to_all)
     if command then
         return ""
     end
+end
+
+-- write the settings file at the first DCS start, so it can be edited before the first mission
+local written, problem = pcall(load_settings)
+if not written then
+    log.write("BombCraters", log.ERROR, "settings file not written: " .. tostring(problem))
 end
 
 DCS.setUserCallbacks({

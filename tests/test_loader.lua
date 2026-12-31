@@ -89,6 +89,9 @@ lfs = {
         make_dir(path)
         return 1
     end,
+    rmdir = function(path)
+        os.execute('rmdir "' .. path:gsub("/", "\\") .. '" >nul 2>nul')
+    end,
 }
 
 ---The role answers the faked DCS gives out.
@@ -130,6 +133,7 @@ local mission_env = {
     changes = "0",
     state_text = "return {\ncraters = {\n{ x = 1.00, z = 2.00, width = 12.00, heading = 0.50, look = \"dirt\" },\n}, clearings = {},\n}",
     resets = 0,
+    setmaxes = {},
 }
 
 ---The UCIDs the fake net answers per player id.
@@ -149,6 +153,12 @@ net = {
             if text:find("BombCraters.reset()", 1, true) and #text < 200 then
                 setfenv(chunk, { BombCraters = { reset = function()
                     mission_env.resets = mission_env.resets + 1
+                end } })()
+                return "nil"
+            end
+            if text:find("BombCraters.setMax(", 1, true) and #text < 200 then
+                setfenv(chunk, { BombCraters = { setMax = function(max)
+                    mission_env.setmaxes[#mission_env.setmaxes + 1] = max
                 end } })()
                 return "nil"
             end
@@ -302,6 +312,11 @@ write_file(mod_scripts .. "bombs.lua", bombs_text)
 write_file(mod_scripts .. "craters.lua", fake_craters)
 
 dofile(hook_file)
+local fresh = read_file(wd .. "Scripts/BombCraters/settings.lua")
+local fresh_settings = fresh and assert(loadstring(fresh))()
+check("a new install has its settings file before the first mission, with the defaults",
+    fresh_settings ~= nil and fresh_settings.save == true and fresh_settings.save_solo == false
+        and fresh_settings.max_craters == 500 and type(fresh_settings.admins) == "table" and #fresh_settings.admins == 0)
 check("hook registers onSimulationStart", hook_callbacks ~= nil and type(hook_callbacks.onSimulationStart) == "function")
 
 local calls = start_simulation(true, true)
@@ -309,7 +324,8 @@ local injected = injections(calls)
 check("hook injects once as server", #injected == 1 and injected[1].world == "mission")
 
 local chunk = injected[1] and extract_chunk(injected[1].code)
-check("one chunk joins bombs.lua and craters.lua with a newline", chunk == bombs_text .. "\n" .. fake_craters)
+check("one chunk joins bombs.lua and craters.lua behind the default limit",
+    chunk == "BombCratersMax = 500\n" .. bombs_text .. "\n" .. fake_craters)
 
 BombCratersBombs = nil
 CRATERS_TEST_MARKER = nil
@@ -349,9 +365,9 @@ lfs.writedir = real_writedir
 
 -- The settings file, the save file and the chat command.
 
-local settings_path = wd .. "Config/BombCraters.lua"
-local save_path = wd .. "BombCraters/Test_Mission.lua"
-local other_save_path = wd .. "BombCraters/Other_Mission.lua"
+local settings_path = wd .. "Scripts/BombCraters/settings.lua"
+local save_path = wd .. "Scripts/BombCraters/saved_Test_Mission.lua"
+local other_save_path = wd .. "Scripts/BombCraters/saved_Other_Mission.lua"
 
 local settings_text = read_file(settings_path) or ""
 write_file(settings_path, '---Bomb Craters settings.\nreturn { save = true, save_solo = false, admins = { "ADMIN-UCID" } }\n')
@@ -361,6 +377,33 @@ check("settings written once with defaults and kept after",
         and read_file(settings_path) == '---Bomb Craters settings.\nreturn { save = true, save_solo = false, admins = { "ADMIN-UCID" } }\n',
     string.format("defaults had save and save_solo, edited file kept: %s",
         tostring(read_file(settings_path) == '---Bomb Craters settings.\nreturn { save = true, save_solo = false, admins = { "ADMIN-UCID" } }\n')))
+
+calls = start_simulation(true, true)
+injected = injections(calls)
+chunk = injected[1] and extract_chunk(injected[1].code) or ""
+check("the chunk starts with BombCratersMax = 500 when the settings file lacks the setting",
+    chunk:find("BombCratersMax = 500\n", 1, true) == 1 and chunk:find(bombs_text, 1, true) == 22,
+    string.format("chunk starts: %s", chunk:sub(1, 21):gsub("\n", "\\n")))
+
+local old_settings, old_save = wd .. "Config/BombCraters.lua", wd .. "BombCraters/Test_Mission.lua"
+local kept_settings = read_file(settings_path)
+make_dir(wd .. "Config")
+make_dir(wd .. "BombCraters")
+write_file(old_settings, "return { save = false }")
+write_file(old_save, "return { craters = {}, clearings = {} }")
+write_file(save_path, mission_env.state_text)
+start_simulation(true, true)
+check("old files never replace new ones", read_file(settings_path) == kept_settings and read_file(save_path) == mission_env.state_text)
+
+os.remove(settings_path)
+os.remove(save_path)
+write_file(old_settings, kept_settings)
+write_file(old_save, mission_env.state_text)
+start_simulation(true, true)
+check("settings and save of 0.3.1 move to the new folder",
+    read_file(settings_path) == kept_settings and read_file(save_path) == mission_env.state_text
+        and read_file(old_settings) == nil and read_file(old_save) == nil)
+check("the empty old save folder goes", os.rename(wd .. "BombCraters", wd .. "BombCraters") == nil)
 
 write_file(save_path, mission_env.state_text)
 calls = start_simulation(true, true)
@@ -416,8 +459,18 @@ check("joining another server after hosting leaves the save alone", read_file(sa
 os.remove(save_path)
 dcs_real_time = 30
 
-write_file(save_path, "return { this is not lua [[")
-calls = start_simulation(true, true)
+local kept = read_file(settings_path)
+write_file(settings_path, "return { save = false, save_solo = true, admins = {} }")
+write_file(save_path, "OLD SAVE")
+start_simulation(true, true)
+mission_env.changes = "9"
+dcs_real_time = 200
+hook_callbacks.onSimulationFrame()
+check("save = false keeps a server from saving, whatever save_solo says", read_file(save_path) == "OLD SAVE")
+write_file(settings_path, kept)
+dcs_real_time = 30
+
+write_file(save_path, "return { this is not lua [[")calls = start_simulation(true, true)
 injected = injections(calls)
 chunk = injected[1] and extract_chunk(injected[1].code) or ""
 check("a broken save file is moved aside and the mission starts clean",
@@ -460,6 +513,99 @@ check("every other chat goes untouched",
     answer == nil and #chat_replies == reply_count and mission_env.resets == reset_count,
     string.format("returned: %s, no private answers, resets %d",
         tostring(answer), mission_env.resets - reset_count))
+
+-- The "-craters max" command: it edits the settings file in place and tells the mission.
+
+local settings_before = read_file(settings_path)
+reply_count = #chat_replies
+local max_count = #mission_env.setmaxes
+answer = hook_callbacks.onPlayerTrySendChat(2, "-craters max 300", true)
+local settings_after = read_file(settings_path)
+local decode = settings_after and loadstring(settings_after)
+local loaded_after = decode and select(2, pcall(decode))
+check("an admin sets the crater limit with -craters max 300",
+    answer == "" and loaded_after ~= nil and loaded_after ~= false and loaded_after.max_craters == 300
+        and settings_after:find("---Bomb Craters settings.", 1, true) ~= nil
+        and settings_after:find('admins = { "ADMIN-UCID" }', 1, true) ~= nil
+        and #mission_env.setmaxes == max_count + 1 and mission_env.setmaxes[#mission_env.setmaxes] == 300
+        and #chat_replies == reply_count + 1 and chat_replies[#chat_replies].text:find("limit is now 300", 1, true) ~= nil,
+    string.format("swallowed: %s, file max_craters %s, setMax calls %d, answered: %s",
+        tostring(answer), tostring(loaded_after and loaded_after.max_craters),
+        #mission_env.setmaxes - max_count, chat_replies[#chat_replies] and chat_replies[#chat_replies].text or "-"))
+
+calls = start_simulation(true, true)
+chunk = injections(calls)[1] and extract_chunk(injections(calls)[1].code) or ""
+check("the next mission start injects BombCratersMax = 300",
+    chunk:find("BombCratersMax = 300\n", 1, true) == 1,
+    string.format("chunk starts: %s", chunk:sub(1, 21):gsub("\n", "\\n")))
+
+reply_count, max_count = #chat_replies, #mission_env.setmaxes
+answer = hook_callbacks.onPlayerTrySendChat(2, "-craters max 0", true)
+settings_after = read_file(settings_path)
+decode = settings_after and loadstring(settings_after)
+loaded_after = decode and select(2, pcall(decode))
+local entry_count = 0
+if settings_after ~= nil then
+    entry_count = select(2, settings_after:gsub("max_craters", ""))
+end
+check("-craters max 0 replaces the number instead of adding a second line",
+    answer == "" and loaded_after ~= nil and loaded_after ~= false and loaded_after.max_craters == 0 and entry_count == 1
+        and mission_env.setmaxes[#mission_env.setmaxes] == 0
+        and #chat_replies == reply_count + 1 and chat_replies[#chat_replies].text:find("no crater limit now", 1, true) ~= nil,
+    string.format("max_craters lines %d, file max_craters %s, answered: %s",
+        entry_count, tostring(loaded_after and loaded_after.max_craters),
+        chat_replies[#chat_replies] and chat_replies[#chat_replies].text or "-"))
+
+settings_before = read_file(settings_path)
+reply_count, max_count = #chat_replies, #mission_env.setmaxes
+answer = hook_callbacks.onPlayerTrySendChat(3, "-craters max 999", true)
+check("the refusal tells the player ID in chat and in the log",
+    chat_replies[#chat_replies].text:find("STRANGER-UCID", 1, true) ~= nil
+        and log_lines[#log_lines].text:find("STRANGER-UCID", 1, true) ~= nil)
+check("a stranger is refused the limit change and the file stays",
+    answer == "" and read_file(settings_path) == settings_before
+        and #mission_env.setmaxes == max_count
+        and #chat_replies == reply_count + 1 and chat_replies[#chat_replies].text:find("only admins", 1, true) ~= nil,
+    string.format("swallowed: %s, file unchanged: %s, setMax calls %d, answered: %s",
+        tostring(answer), tostring(read_file(settings_path) == settings_before),
+        #mission_env.setmaxes - max_count, chat_replies[#chat_replies] and chat_replies[#chat_replies].text or "-"))
+
+reply_count, max_count = #chat_replies, #mission_env.setmaxes
+answer = hook_callbacks.onPlayerTrySendChat(2, "-craters max abc", true)
+check("-craters max abc gives the usage and changes nothing",
+    answer == "" and read_file(settings_path) == settings_before and #mission_env.setmaxes == max_count
+        and #chat_replies == reply_count + 1 and chat_replies[#chat_replies].text:find("write -craters max 500", 1, true) ~= nil,
+    string.format("swallowed: %s, file unchanged: %s, answered: %s",
+        tostring(answer), tostring(read_file(settings_path) == settings_before),
+        chat_replies[#chat_replies] and chat_replies[#chat_replies].text or "-"))
+
+reply_count = #chat_replies
+answer = hook_callbacks.onPlayerTrySendChat(2, "-craters maximum", true)
+check("-craters maximum is no command and goes untouched",
+    answer == nil and #chat_replies == reply_count,
+    string.format("returned: %s, no new private answers", tostring(answer)))
+
+reply_count = #chat_replies
+answer = hook_callbacks.onPlayerTrySendChat(2, "-craters max", true)
+check("-craters max alone names the current limit",
+    answer == "" and #chat_replies == reply_count + 1 and chat_replies[#chat_replies].text == "BombCraters: no crater limit.",
+    string.format("swallowed: %s, answered: %s", tostring(answer),
+        chat_replies[#chat_replies] and chat_replies[#chat_replies].text or "-"))
+
+write_file(settings_path, 'return { save = true,, admins = {} }\n')
+start_simulation(true, true)
+local broken_before = read_file(settings_path)
+reply_count, max_count = #chat_replies, #mission_env.setmaxes
+-- a broken file also means default admins in memory, so the server player asks here
+answer = hook_callbacks.onPlayerTrySendChat(1, "-craters max 700", true)
+check("a broken settings file is left byte for byte and the reply says it could not save",
+    answer == "" and read_file(settings_path) == broken_before
+        and #mission_env.setmaxes == max_count + 1
+        and #chat_replies == reply_count + 1
+        and chat_replies[#chat_replies].text:find("could not save it to settings.lua", 1, true) ~= nil,
+    string.format("swallowed: %s, file unchanged: %s, setMax applied to mission: %d, answered: %s",
+        tostring(answer), tostring(read_file(settings_path) == broken_before),
+        #mission_env.setmaxes - max_count, chat_replies[#chat_replies] and chat_replies[#chat_replies].text or "-"))
 
 remove_tree(tmp)
 

@@ -15,9 +15,9 @@ $xml = @"
   <category>TECH</category>
   <description>Bomb Craters v$version. Bombs clear trees and leave 3D craters with thrown earth around them: 12 m for 500 lb, 18 m for 1,000 lb, 24 m for 2,000 lb and up. Works in every mission by itself. In multiplayer the server and every player need it.
 
-Craters on airfield pavement go after one hour. On a server, craters and cleared trees come back when the same mission starts again; solo flights start clean. Settings: Saved Games\DCS\Config\BombCraters.lua (made at the first mission start). Reset: -craters reset in chat, for the player IDs in that file. Off switch for one mission, in a script at mission start: BombCraters = { off = true }
+Craters on airfield pavement go after one hour. On a server, craters and cleared trees come back when the same mission starts again; solo flights start clean. Settings: Saved Games\DCS\Scripts\BombCraters\settings.lua (made at the first DCS start). At most 500 craters, the oldest go first. Chat commands for the player IDs in that file: -craters reset, -craters max 300. Off switch for one mission, in a script at mission start: BombCraters = { off = true }
 
-Target: Saved Games\DCS - installs to Mods\tech, plus one hook in Scripts\Hooks. Restart DCS after installing or removing.</description>
+Target: Saved Games\DCS.</description>
 </Open_Mod_Manager_Package>
 "@
 if (Test-Path $package) { Remove-Item $package -Confirm:$false }

@@ -4,7 +4,7 @@ declare_plugin("BombCraters", {
     state = "installed",
     dirName = current_mod_path,
     displayName = "Bomb Craters",
-    version = "0.3.1",
+    version = "0.4.0",
     Options = {
         {
             name = "Bomb Craters",
