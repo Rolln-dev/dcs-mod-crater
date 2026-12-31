@@ -8,8 +8,8 @@
 
 ---What <writedir>Scripts/BombCraters/settings.lua holds.
 ---@class BombCratersSettings
----@field save boolean Keep craters between runs of a mission on a multiplayer server.
----@field save_solo boolean Keep craters between runs of a mission in single player.
+---@field save_multiplayer boolean Keep craters between runs of a mission on a multiplayer server.
+---@field save_singleplayer boolean Keep craters between runs of a mission in single player.
 ---@field max_craters number How many craters may stand; the oldest go first, 0 means no limit.
 ---@field admins string[] UCIDs allowed to write "-craters reset" and "-craters max" in chat.
 
@@ -86,7 +86,22 @@ local last_ask = 0
 ---The settings of a fresh install, used when the file is missing or broken.
 ---@return BombCratersSettings settings The default settings.
 local function defaults()
-    return { save = true, save_solo = false, max_craters = 500, admins = {} }
+    return { save_multiplayer = true, save_singleplayer = false, max_craters = 500, admins = {} }
+end
+
+---One on/off setting that had another name up to 0.3.1.
+---@param value any What the file says under the new name.
+---@param old any What it says under the old name, used when the new one is missing.
+---@param default boolean Used when both are missing.
+---@return boolean on
+local function choose(value, old, default)
+    if value == nil then
+        value = old
+    end
+    if value == nil then
+        return default
+    end
+    return value == true
 end
 
 ---Read the settings file, writing it with the defaults when it is not there.
@@ -100,8 +115,10 @@ local function load_settings()
         write_file(path, table.concat({
             "---Bomb Craters settings, used by the server, the host or single player. Edit, then restart the mission to apply.",
             "return {",
-            "    save = true,        -- multiplayer: keep craters and cleared trees between runs of a mission",
-            "    save_solo = false,  -- the same for single player",
+            "    -- keep craters and cleared trees between runs of a mission",
+            "    save_multiplayer = true,    -- when you host or run a server",
+            "    save_singleplayer = false,  -- when you fly alone",
+            "",
             "    max_craters = 500,  -- the oldest craters go when there are more; 0 = no limit",
             "",
             "    -- Player IDs that may write \"-craters reset\" and \"-craters max 300\" in chat; the host always may.",
@@ -129,7 +146,12 @@ local function load_settings()
     if type(max_craters) ~= "number" or max_craters < 0 or max_craters ~= math.floor(max_craters) then
         max_craters = 500
     end
-    return { save = loaded.save == true, save_solo = loaded.save_solo == true, max_craters = max_craters, admins = loaded.admins or {} }
+    return {
+        save_multiplayer = choose(loaded.save_multiplayer, loaded.save, true),
+        save_singleplayer = choose(loaded.save_singleplayer, loaded.save_solo, false),
+        max_craters = max_craters,
+        admins = loaded.admins or {},
+    }
 end
 
 ---Put a new crater limit into the settings file, keeping the rest of it the way the user wrote it.
@@ -200,9 +222,9 @@ local function on_simulation_start()
         end
         settings = load_settings()
         if DCS.isMultiplayer() then
-            saving = settings.save
+            saving = settings.save_multiplayer
         else
-            saving = settings.save_solo
+            saving = settings.save_singleplayer
         end
         save_file = saving and save_path() or nil
         last_change = nil

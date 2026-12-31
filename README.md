@@ -62,8 +62,8 @@ Only the server, the host or single player uses these. The first DCS start creat
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `save` | `true` | A server keeps craters between runs of a mission |
-| `save_solo` | `false` | Keep craters in single player too |
+| `save_multiplayer` | `true` | Keep craters between runs of a mission when you host or run a server |
+| `save_singleplayer` | `false` | The same when you fly alone |
 | `max_craters` | `500` | Most craters at once, the oldest go first; `0` = no limit |
 | `admins` | `{}` | Player IDs that may use the chat commands |
 
@@ -71,8 +71,10 @@ A sample `settings.lua`, the defaults plus two admins:
 
 ```lua
 return {
-    save = true,        -- multiplayer: keep craters and cleared trees between runs of a mission
-    save_solo = false,  -- the same for single player
+    -- keep craters and cleared trees between runs of a mission
+    save_multiplayer = true,    -- when you host or run a server
+    save_singleplayer = false,  -- when you fly alone
+
     max_craters = 500,  -- the oldest craters go when there are more; 0 = no limit
 
     -- players who may use the chat commands

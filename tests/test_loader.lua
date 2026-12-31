@@ -318,7 +318,7 @@ dofile(hook_file)
 local fresh = read_file(wd .. "Scripts/BombCraters/settings.lua")
 local fresh_settings = fresh and assert(loadstring(fresh))()
 check("a new install has its settings file before the first mission, with the defaults",
-    fresh_settings ~= nil and fresh_settings.save == true and fresh_settings.save_solo == false
+    fresh_settings ~= nil and fresh_settings.save_multiplayer == true and fresh_settings.save_singleplayer == false
         and fresh_settings.max_craters == 500 and type(fresh_settings.admins) == "table" and #fresh_settings.admins == 0)
 check("hook registers onSimulationStart", hook_callbacks ~= nil and type(hook_callbacks.onSimulationStart) == "function")
 
@@ -376,9 +376,9 @@ local settings_text = read_file(settings_path) or ""
 write_file(settings_path, '---Bomb Craters settings.\nreturn { save = true, save_solo = false, admins = { "ADMIN-UCID" } }\n')
 start_simulation(true, true)
 check("settings written once with defaults and kept after",
-    settings_text:find("save = true", 1, true) ~= nil and settings_text:find("save_solo = false", 1, true) ~= nil
+    settings_text:find("save_multiplayer = true", 1, true) ~= nil and settings_text:find("save_singleplayer = false", 1, true) ~= nil
         and read_file(settings_path) == '---Bomb Craters settings.\nreturn { save = true, save_solo = false, admins = { "ADMIN-UCID" } }\n',
-    string.format("defaults had save and save_solo, edited file kept: %s",
+    string.format("defaults had both save settings, edited file kept: %s",
         tostring(read_file(settings_path) == '---Bomb Craters settings.\nreturn { save = true, save_solo = false, admins = { "ADMIN-UCID" } }\n')))
 
 calls = start_simulation(true, true)
@@ -470,6 +470,25 @@ mission_env.changes = "9"
 dcs_real_time = 200
 hook_callbacks.onSimulationFrame()
 check("save = false keeps a server from saving, whatever save_solo says", read_file(save_path) == "OLD SAVE")
+for n, case in ipairs({
+    { "save_multiplayer = false, save_singleplayer = true", true, false },
+    { "save_multiplayer = true, save_singleplayer = false", true, true },
+    { "save_multiplayer = false, save_singleplayer = true", false, true },
+    { "save_multiplayer = true, save_singleplayer = false", false, false },
+    { "save = false, save_solo = true", false, true },
+    { "save = true, save_solo = false", true, true },
+    { "save = false, save_multiplayer = true", true, true },
+    { "admins = {}", true, true },
+    { "admins = {}", false, false },
+}) do
+    write_file(settings_path, "return { " .. case[1] .. " }")
+    write_file(save_path, "return { craters = {}, clearings = {} }")
+    start_simulation(case[2], case[2])
+    dcs_real_time = 200 + n * 20
+    hook_callbacks.onSimulationFrame()
+    check(string.format("{ %s } in %s: saves %s", case[1], case[2] and "multiplayer" or "single player", tostring(case[3])),
+        read_file(save_path) == (case[3] and mission_env.state_text or "return { craters = {}, clearings = {} }"))
+end
 write_file(settings_path, kept)
 dcs_real_time = 30
 
